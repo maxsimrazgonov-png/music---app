@@ -615,6 +615,116 @@ class _PlayerPageState extends State<PlayerPage> with SingleTickerProviderStateM
                   },
                 ),
               ),
-              Padding(
+                            Padding(
                 padding: const EdgeInsets.fromLTRB(24, 4, 24, 0),
-                c
+                child: AnimatedBuilder(
+                  animation: _progress,
+                  builder: (context, _) {
+                    final currentSec = _progress.value * _lengthSec;
+                    return Column(
+                      children: [
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Text(
+                              _fmt(currentSec),
+                              style: TextStyle(fontSize: 12, color: onSurface.withOpacity(0.65)),
+                            ),
+                            Text(
+                              _fmt(_lengthSec.toDouble()),
+                              style: TextStyle(fontSize: 12, color: onSurface.withOpacity(0.65)),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            IconButton(
+                              iconSize: 36,
+                              icon: const Icon(Icons.skip_previous),
+                              onPressed: _current > 0
+                                  ? () => _pages.previousPage(
+                                        duration: const Duration(milliseconds: 350),
+                                        curve: Curves.easeOut,
+                                      )
+                                  : null,
+                            ),
+                            const SizedBox(width: 16),
+                            IconButton(
+                              iconSize: 56,
+                              icon: Icon(
+                                _playing ? Icons.pause_circle_filled : Icons.play_circle_filled,
+                              ),
+                              onPressed: _togglePlay,
+                            ),
+                            const SizedBox(width: 16),
+                            IconButton(
+                              iconSize: 36,
+                              icon: const Icon(Icons.skip_next),
+                              onPressed: _current < widget.songs.length - 1
+                                  ? () => _pages.nextPage(
+                                        duration: const Duration(milliseconds: 350),
+                                        curve: Curves.easeOut,
+                                      )
+                                  : null,
+                            ),
+                          ],
+                        ),
+                      ],
+                    );
+                  },
+                ),
+              ),
+              const SizedBox(height: 16),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+class WavePainter extends CustomPainter {
+  final List<double> bars;
+  final double progress;
+  final Color activeColor;
+  final Color inactiveColor;
+
+  WavePainter(this.bars, this.progress, this.activeColor, this.inactiveColor);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (bars.isEmpty) return;
+    final count = bars.length;
+    final step = size.width / count;
+    final barWidth = max(2.0, step * 0.55);
+    final activePaint = Paint()
+      ..color = activeColor
+      ..strokeCap = StrokeCap.round;
+    final inactivePaint = Paint()
+      ..color = inactiveColor
+      ..strokeCap = StrokeCap.round;
+
+    for (var i = 0; i < count; i++) {
+      final frac = i / count;
+      final paint = frac <= progress ? activePaint : inactivePaint;
+      final h = max(6.0, bars[i] * size.height);
+      final left = i * step + (step - barWidth) / 2;
+      final top = (size.height - h) / 2;
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromLTWH(left, top, barWidth, h),
+          const Radius.circular(4),
+        ),
+        paint,
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant WavePainter oldDelegate) =>
+      oldDelegate.progress != progress ||
+      oldDelegate.activeColor != activeColor ||
+      oldDelegate.inactiveColor != inactiveColor ||
+      oldDelegate.bars != bars;
+}
