@@ -1,3 +1,5 @@
+import 'dart:convert';
+import 'dart:io';
 import 'dart:math';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
@@ -9,26 +11,217 @@ class Song {
   final String title;
   final String artist;
   final Color color;
+  final int durationSec;
+  final String? artworkUrl;
   final bool isAlbum;
-  const Song(this.title, this.artist, this.color, {this.isAlbum = false});
+  final List<double> waveBars;
+
+  const Song({
+    required this.title,
+    required this.artist,
+    required this.color,
+    this.durationSec = 210,
+    this.artworkUrl,
+    this.isAlbum = false,
+    this.waveBars = const [],
+  });
+
+  static List<double> generateWave(String seedStr, {int count = 48}) {
+    var hash = 17;
+    for (final code in seedStr.codeUnits) {
+      hash = (hash * 31 + code) & 0x7fffffff;
+    }
+    final rnd = Random(hash);
+    return List.generate(count, (_) => 0.18 + rnd.nextDouble() * 0.82);
+  }
+
+  List<double> effectiveWave() {
+    if (waveBars.isNotEmpty) return waveBars;
+    return generateWave('$title-$artist');
+  }
+
+  Song copyWith({
+    String? title,
+    String? artist,
+    Color? color,
+    int? durationSec,
+    String? artworkUrl,
+    bool? isAlbum,
+    List<double>? waveBars,
+  }) {
+    return Song(
+      title: title ?? this.title,
+      artist: artist ?? this.artist,
+      color: color ?? this.color,
+      durationSec: durationSec ?? this.durationSec,
+      artworkUrl: artworkUrl ?? this.artworkUrl,
+      isAlbum: isAlbum ?? this.isAlbum,
+      waveBars: waveBars ?? this.waveBars,
+    );
+  }
 }
 
-const List<Song> demoSongs = [
-  Song('Kill the King', 'Megadeth', Color(0xFFB3261E)),
-  Song('Master of Puppets', 'Metallica', Color(0xFF546E7A)),
-  Song('Bohemian Rhapsody', 'Queen', Color(0xFF6A1B9A)),
-  Song('Back in Black', 'AC/DC', Color(0xFF212121)),
-  Song('Paranoid', 'Black Sabbath', Color(0xFF00695C)),
-  Song('Holy Wars', 'Megadeth', Color(0xFFE65100)),
-  Song('One', 'Metallica', Color(0xFF37474F)),
-  Song('Highway to Hell', 'AC/DC', Color(0xFFC62828)),
-  Song('Smoke on the Water', 'Deep Purple', Color(0xFF283593)),
-  Song('Crazy Train', 'Ozzy Osbourne', Color(0xFF2E7D32)),
-  Song('Symphony of Destruction', 'Megadeth', Color(0xFF4E342E)),
-  Song('Enter Sandman', 'Metallica', Color(0xFF1565C0)),
+final List<Song> initialSongs = [
+  Song(
+    title: 'Kill The King',
+    artist: 'Megadeth',
+    color: const Color(0xFFB3261E),
+    durationSec: 222,
+    waveBars: Song.generateWave('Kill The King Megadeth'),
+  ),
+  Song(
+    title: 'Master of Puppets',
+    artist: 'Metallica',
+    color: const Color(0xFF546E7A),
+    durationSec: 515,
+    waveBars: Song.generateWave('Master of Puppets Metallica'),
+  ),
+  Song(
+    title: 'Bohemian Rhapsody',
+    artist: 'Queen',
+    color: const Color(0xFF6A1B9A),
+    durationSec: 354,
+    waveBars: Song.generateWave('Bohemian Rhapsody Queen'),
+  ),
+  Song(
+    title: 'Back in Black',
+    artist: 'AC/DC',
+    color: const Color(0xFF212121),
+    durationSec: 255,
+    waveBars: Song.generateWave('Back in Black AC/DC'),
+  ),
+  Song(
+    title: 'Paranoid',
+    artist: 'Black Sabbath',
+    color: const Color(0xFF00695C),
+    durationSec: 168,
+    waveBars: Song.generateWave('Paranoid Black Sabbath'),
+  ),
+  Song(
+    title: 'Holy Wars... The Punishment Due',
+    artist: 'Megadeth',
+    color: const Color(0xFFE65100),
+    durationSec: 396,
+    waveBars: Song.generateWave('Holy Wars Megadeth'),
+  ),
+  Song(
+    title: 'One',
+    artist: 'Metallica',
+    color: const Color(0xFF37474F),
+    durationSec: 446,
+    waveBars: Song.generateWave('One Metallica'),
+  ),
+  Song(
+    title: 'Highway to Hell',
+    artist: 'AC/DC',
+    color: const Color(0xFFC62828),
+    durationSec: 208,
+    waveBars: Song.generateWave('Highway to Hell AC/DC'),
+  ),
+  Song(
+    title: 'Smoke on the Water',
+    artist: 'Deep Purple',
+    color: const Color(0xFF283593),
+    durationSec: 340,
+    waveBars: Song.generateWave('Smoke on the Water Deep Purple'),
+  ),
+  Song(
+    title: 'Crazy Train',
+    artist: 'Ozzy Osbourne',
+    color: const Color(0xFF2E7D32),
+    durationSec: 296,
+    waveBars: Song.generateWave('Crazy Train Ozzy Osbourne'),
+  ),
+  Song(
+    title: 'Symphony of Destruction',
+    artist: 'Megadeth',
+    color: const Color(0xFF4E342E),
+    durationSec: 242,
+    waveBars: Song.generateWave('Symphony of Destruction Megadeth'),
+  ),
+  Song(
+    title: 'Enter Sandman',
+    artist: 'Metallica',
+    color: const Color(0xFF1565C0),
+    durationSec: 331,
+    waveBars: Song.generateWave('Enter Sandman Metallica'),
+  ),
 ];
 
-// ---------- поиск с опечатками ----------
+class CatalogService {
+  static final HttpClient _client = HttpClient()
+    ..connectionTimeout = const Duration(seconds: 6);
+
+  static Future<String?> lookupArtwork(String title, String artist) async {
+    final query = Uri.encodeQueryComponent('$title$artist');
+    final uri = Uri.parse(
+      'https://itunes.apple.com/search?term=$query&media=music&entity=song&limit=1',
+    );
+    try {
+      final req = await _client.getUrl(uri);
+      final resp = await req.close().timeout(const Duration(seconds: 6));
+      if (resp.statusCode != 200) return null;
+      final body = await resp.transform(utf8.decoder).join();
+      final decoded = jsonDecode(body) as Map<String, dynamic>;
+      final results = (decoded['results'] as List?) ?? const [];
+      if (results.isEmpty) return null;
+      final first = results.first as Map<String, dynamic>;
+      final rawUrl = first['artworkUrl100'] as String?;
+      if (rawUrl == null || rawUrl.isEmpty) return null;
+      return rawUrl.replaceAll('100x100bb', '600x600bb');
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static Future<List<Song>> searchSongs(String term) async {
+    final trimmed = term.trim();
+    if (trimmed.isEmpty) return const [];
+    final uri = Uri.parse(
+      'https://itunes.apple.com/search?term=${Uri.encodeQueryComponent(trimmed)}&media=music&entity=song&limit=18',
+    );
+    try {
+      final req = await _client.getUrl(uri);
+      final resp = await req.close().timeout(const Duration(seconds: 8));
+      if (resp.statusCode != 200) return const [];
+      final body = await resp.transform(utf8.decoder).join();
+      final decoded = jsonDecode(body) as Map<String, dynamic>;
+      final results = (decoded['results'] as List?) ?? const [];
+      final out = <Song>[];
+      for (final item in results) {
+        if (item is! Map<String, dynamic>) continue;
+        final title = (item['trackName'] as String?)?.trim();
+        final artist = (item['artistName'] as String?)?.trim();
+        if (title == null || title.isEmpty || artist == null || artist.isEmpty) {
+          continue;
+        }
+        final millis = (item['trackTimeMillis'] as num?)?.toInt() ?? 210000;
+        final sec = max(30, (millis / 1000).round());
+        final art100 = item['artworkUrl100'] as String?;
+        final artHi = art100?.replaceAll('100x100bb', '600x600bb');
+        var hash = 7;
+        for (final c in '$title\vert{}$artist'.codeUnits) {
+          hash = (hash * 31 + c) & 0x7fffffff;
+        }
+        final hue = (hash % 360).toDouble();
+        final color = HSVColor.fromAHSV(1, hue, 0.58, 0.52).toColor();
+        out.add(
+          Song(
+            title: title,
+            artist: artist,
+            color: color,
+            durationSec: sec,
+            artworkUrl: artHi,
+            waveBars: Song.generateWave('$title-$artist'),
+          ),
+        );
+      }
+      return out;
+    } catch (_) {
+      return const [];
+    }
+  }
+}
 int _lev(String a, String b) {
   final dp = List.generate(a.length + 1, (i) => List<int>.filled(b.length + 1, 0));
   for (var i = 0; i <= a.length; i++) {
@@ -69,7 +262,6 @@ bool fuzzyMatch(String query, Song s) {
   return true;
 }
 
-// ---------- приложение + анимация смены темы ----------
 class MusicApp extends StatefulWidget {
   const MusicApp({super.key});
   @override
@@ -192,29 +384,88 @@ class RevealPainter extends CustomPainter {
   bool shouldRepaint(covariant RevealPainter old) => true;
 }
 
-// ---------- общие виджеты ----------
 Color surfaceOf(BuildContext c) => Theme.of(c).brightness == Brightness.dark
     ? const Color(0xFF1C1C20)
     : const Color(0xFFE6E6EB);
 
 class Cover extends StatelessWidget {
   final Color color;
+  final String? artworkUrl;
   final double radius;
   final double iconSize;
-  const Cover({super.key, required this.color, this.radius = 14, this.iconSize = 36});
+  const Cover({
+    super.key,
+    required this.color,
+    this.artworkUrl,
+    this.radius = 14,
+    this.iconSize = 36,
+  });
 
-  @override
-  Widget build(BuildContext context) {
+  Widget _fallback() {
     return Container(
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(radius),
         gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
-          colors: [color, Color.lerp(color, Colors.black, 0.45)!],
+          colors: [color, Color.lerp(color, Colors.black, 0.52)!],
         ),
       ),
-      child: Center(child: Icon(Icons.music_note, color: Colors.white70, size: iconSize)),
+      child: Center(
+        child: Icon(Icons.music_note_rounded, color: Colors.white70, size: iconSize),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final url = artworkUrl?.trim();
+    return Container(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(radius),
+        color: color,
+        border: Border.all(
+          color: dark
+              ? Colors.white.withOpacity(0.08)
+              : Colors.black.withOpacity(0.06),
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withOpacity(dark ? 0.28 : 0.10),
+            blurRadius: 10,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(radius),
+        child: (url != null && url.isNotEmpty)
+            ? Image.network(
+                url,
+                fit: BoxFit.cover,
+                errorBuilder: (_, __, ___) => _fallback(),
+                loadingBuilder: (context, child, progress) {
+                  if (progress == null) return child;
+                  return Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      _fallback(),
+                      Align(
+                        alignment: Alignment.bottomCenter,
+                        child: LinearProgressIndicator(
+                          minHeight: 2,
+                          value: progress.expectedTotalBytes != null
+                              ? progress.cumulativeBytesLoaded /
+                                  progress.expectedTotalBytes!
+                              : null,
+                        ),
+                      ),
+                    ],
+                  );
+                },
+              )
+            : _fallback(),
+      ),
     );
   }
 }
@@ -224,27 +475,39 @@ class Tile extends StatelessWidget {
   final String? title;
   final String? subtitle;
   final VoidCallback onTap;
-  const Tile({super.key, required this.cover, required this.onTap, this.title, this.subtitle});
+  const Tile({
+    super.key,
+    required this.cover,
+    required this.onTap,
+    this.title,
+    this.subtitle,
+  });
 
   @override
   Widget build(BuildContext context) {
-    final grey = Theme.of(context).colorScheme.onSurface.withOpacity(0.6);
-    return GestureDetector(
+    final grey = Theme.of(context).colorScheme.onSurface.withOpacity(0.62);
+    return InkWell(
+      borderRadius: BorderRadius.circular(14),
       onTap: onTap,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           AspectRatio(aspectRatio: 1, child: cover),
           if (title != null) ...[
-            const SizedBox(height: 6),
-            Text(title!,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
-            Text(subtitle ?? '',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(fontSize: 12, color: grey)),
+            const SizedBox(height: 7),
+            Text(
+              title!,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, height: 1.2),
+            ),
+            const SizedBox(height: 2),
+            Text(
+              subtitle ?? '',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 12, color: grey, height: 1.2),
+            ),
           ],
         ],
       ),
@@ -257,8 +520,6 @@ void showSoon(BuildContext context) {
     const SnackBar(content: Text('Появится на следующем этапе')),
   );
 }
-
-// ---------- главная ----------
 class HomePage extends StatefulWidget {
   final Future<void> Function(Offset) onToggleTheme;
   const HomePage({super.key, required this.onToggleTheme});
@@ -268,7 +529,61 @@ class HomePage extends StatefulWidget {
 
 class _HomePageState extends State<HomePage> {
   final List<Song> _albums = [];
+  final List<Song> _songs = List<Song>.from(initialSongs);
+  final List<String> _history = ['Megadeth', 'Metallica', 'Queen'];
   final GlobalKey _themeBtnKey = GlobalKey();
+
+  @override
+  void initState() {
+    super.initState();
+    _hydrateArtworks();
+  }
+
+  Future<void> _hydrateArtworks() async {
+    for (var i = 0; i < _songs.length; i++) {
+      final s = _songs[i];
+      if (s.artworkUrl != null) continue;
+      final url = await CatalogService.lookupArtwork(s.title, s.artist);
+      if (!mounted) return;
+      if (url != null) {
+        setState(() {
+          _songs[i] = _songs[i].copyWith(artworkUrl: url);
+        });
+      }
+    }
+  }
+
+  void _addHistory(String query) {
+    final clean = query.trim();
+    if (clean.isEmpty) return;
+    setState(() {
+      _history.removeWhere((e) => e.toLowerCase() == clean.toLowerCase());
+      _history.insert(0, clean);
+      if (_history.length > 10) {
+        _history.removeLast();
+      }
+    });
+  }
+
+  void _addSongToLibrary(Song song) {
+    final exists = _songs.any(
+      (item) =>
+          item.title.toLowerCase() == song.title.toLowerCase() &&
+          item.artist.toLowerCase() == song.artist.toLowerCase(),
+    );
+    if (exists) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('«${song.title}» уже есть в библиотеке')),
+      );
+      return;
+    }
+    setState(() {
+      _songs.insert(0, song);
+    });
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('Добавлено: ${song.title}')),
+    );
+  }
 
   Offset _btnCenter() {
     final box = _themeBtnKey.currentContext!.findRenderObject() as RenderBox;
@@ -300,9 +615,9 @@ class _HomePageState extends State<HomePage> {
       _albums.insert(
         0,
         Song(
-          'Альбом ${_albums.length + 1}',
-          'Альбом',
-          HSVColor.fromAHSV(1, Random().nextInt(360).toDouble(), 0.55, 0.65).toColor(),
+          title: 'Альбом ${_albums.length + 1}',
+          artist: 'Альбом',
+          color: HSVColor.fromAHSV(1, Random().nextInt(360).toDouble(), 0.55, 0.65).toColor(),
           isAlbum: true,
         ),
       );
@@ -312,7 +627,7 @@ class _HomePageState extends State<HomePage> {
   @override
   Widget build(BuildContext context) {
     final dark = Theme.of(context).brightness == Brightness.dark;
-    final items = [..._albums, ...demoSongs];
+    final items = [..._albums, ..._songs];
     return Scaffold(
       body: SafeArea(
         child: Column(
@@ -329,7 +644,14 @@ class _HomePageState extends State<HomePage> {
                         borderRadius: BorderRadius.circular(26),
                         onTap: () => Navigator.push(
                           context,
-                          MaterialPageRoute(builder: (_) => const SearchPage()),
+                          MaterialPageRoute(
+                            builder: (_) => SearchPage(
+                              librarySongs: _songs,
+                              history: _history,
+                              onSearchSubmitted: _addHistory,
+                              onAddSong: _addSongToLibrary,
+                            ),
+                          ),
                         ),
                         child: const SizedBox(
                           height: 52,
@@ -338,7 +660,7 @@ class _HomePageState extends State<HomePage> {
                               SizedBox(width: 16),
                               Icon(Icons.search),
                               SizedBox(width: 10),
-                              Text('Поиск', style: TextStyle(fontSize: 16)),
+                              Text('Поиск треков и исполнителей', style: TextStyle(fontSize: 15)),
                             ],
                           ),
                         ),
@@ -386,16 +708,19 @@ class _HomePageState extends State<HomePage> {
                   return Tile(
                     title: s.title,
                     subtitle: s.isAlbum ? 'Альбом' : s.artist,
-                    cover: Cover(color: s.color),
+                    cover: Cover(color: s.color, artworkUrl: s.artworkUrl),
                     onTap: () {
                       if (s.isAlbum) {
                         showSoon(context);
                       } else {
+                        final idx = _songs.indexOf(s);
                         Navigator.push(
                           context,
                           MaterialPageRoute(
-                            builder: (_) =>
-                                PlayerPage(songs: demoSongs, index: demoSongs.indexOf(s)),
+                            builder: (_) => PlayerPage(
+                              songs: _songs,
+                              index: idx >= 0 ? idx : 0,
+                            ),
                           ),
                         );
                       }
@@ -411,55 +736,283 @@ class _HomePageState extends State<HomePage> {
   }
 }
 
-// ---------- поиск ----------
 class SearchPage extends StatefulWidget {
-  const SearchPage({super.key});
+  final List<Song> librarySongs;
+  final List<String> history;
+  final ValueChanged<String> onSearchSubmitted;
+  final ValueChanged<Song> onAddSong;
+
+  const SearchPage({
+    super.key,
+    required this.librarySongs,
+    required this.history,
+    required this.onSearchSubmitted,
+    required this.onAddSong,
+  });
+
   @override
   State<SearchPage> createState() => _SearchPageState();
 }
 
 class _SearchPageState extends State<SearchPage> {
+  final TextEditingController _ctrl = TextEditingController();
+  late List<String> _localHistory;
+  List<Song> _remoteResults = const [];
+  bool _loadingRemote = false;
   String _q = '';
+  int _requestSeq = 0;
+
+  static const List<String> _quickTags = [
+    'Linkin Park',
+    'Nirvana',
+    'System of a Down',
+    'Iron Maiden',
+    'Soundgarden',
+    'Slipknot',
+  ];
+
+  @override
+  void initState() {
+    super.initState();
+    _localHistory = List<String>.from(widget.history);
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _runQuery(String raw, {bool saveToHistory = false}) async {
+    final trimmed = raw.trim();
+    setState(() {
+      _q = trimmed;
+      if (trimmed.isEmpty) {
+        _remoteResults = const [];
+        _loadingRemote = false;
+      } else {
+        _loadingRemote = true;
+      }
+    });
+
+    if (saveToHistory && trimmed.isNotEmpty) {
+      widget.onSearchSubmitted(trimmed);
+      setState(() {
+        _localHistory.removeWhere((e) => e.toLowerCase() == trimmed.toLowerCase());
+        _localHistory.insert(0, trimmed);
+        if (_localHistory.length > 10) _localHistory.removeLast();
+      });
+    }
+
+    if (trimmed.isEmpty) return;
+
+    final seq = ++_requestSeq;
+    final found = await CatalogService.searchSongs(trimmed);
+    if (!mounted || seq != _requestSeq) return;
+    setState(() {
+      _remoteResults = found;
+      _loadingRemote = false;
+    });
+  }
+
+  void _applyTag(String tag) {
+    _ctrl.text = tag;
+    _ctrl.selection = TextSelection.fromPosition(TextPosition(offset: tag.length));
+    _runQuery(tag, saveToHistory: true);
+  }
 
   @override
   Widget build(BuildContext context) {
-    final results = _q.trim().isEmpty
-        ? <Song>[]
-        : demoSongs.where((s) => fuzzyMatch(_q, s)).toList();
+    final localMatches = _q.isEmpty
+        ? const <Song>[]
+        : widget.librarySongs.where((s) => fuzzyMatch(_q, s)).toList();
+
     return Scaffold(
       appBar: AppBar(
         backgroundColor: Colors.transparent,
         scrolledUnderElevation: 0,
         title: TextField(
+          controller: _ctrl,
           autofocus: true,
-          onChanged: (v) => setState(() => _q = v),
-          decoration: const InputDecoration(hintText: 'Поиск', border: InputBorder.none),
+          textInputAction: TextInputAction.search,
+          onChanged: (v) => _runQuery(v, saveToHistory: false),
+          onSubmitted: (v) => _runQuery(v, saveToHistory: true),
+          decoration: const InputDecoration(
+            hintText: 'Трек, группа или альбом...',
+            border: InputBorder.none,
+          ),
         ),
-      ),
-      body: ListView.builder(
-        itemCount: results.length,
-        itemBuilder: (context, i) {
-          final s = results[i];
-          return ListTile(
-            leading: SizedBox(
-              width: 52,
-              height: 52,
-              child: Cover(color: s.color, radius: 8, iconSize: 22),
+        actions: [
+          if (_q.isNotEmpty)
+            IconButton(
+              icon: const Icon(Icons.close),
+              onPressed: () {
+                _ctrl.clear();
+                _runQuery('', saveToHistory: false);
+              },
             ),
-            title: Text(s.title),
-            subtitle: Text(s.artist),
-            onTap: () => Navigator.push(
-              context,
-              MaterialPageRoute(builder: (_) => PlayerPage(songs: results, index: i)),
-            ),
-          );
-        },
+        ],
       ),
+      body: _q.isEmpty
+          ? ListView(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+              children: [
+                if (_localHistory.isNotEmpty) ...[
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      const Text(
+                        'Недавние запросы',
+                        style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+                      ),
+                      TextButton(
+                        onPressed: () {
+                          setState(() => _localHistory.clear());
+                          widget.history.clear();
+                        },
+                        child: const Text('Очистить'),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: _localHistory
+                        .map(
+                          (item) => InputChip(
+                            avatar: const Icon(Icons.history, size: 18),
+                            label: Text(item),
+                            onPressed: () => _applyTag(item),
+                            onDeleted: () {
+                              setState(() {
+                                _localHistory.remove(item);
+                                widget.history.remove(item);
+                              });
+                            },
+                          ),
+                        )
+                        .toList(),
+                  ),
+                  const SizedBox(height: 20),
+                ],
+                const Text(
+                  'Быстрый поиск',
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+                ),
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: _quickTags
+                      .map(
+                        (tag) => ActionChip(
+                          label: Text(tag),
+                          onPressed: () => _applyTag(tag),
+                        ),
+                      )
+                      .toList(),
+                ),
+              ],
+            )
+          : ListView(
+              padding: const EdgeInsets.only(bottom: 24),
+              children: [
+                if (localMatches.isNotEmpty) ...[
+                  const Padding(
+                    padding: EdgeInsets.fromLTRB(16, 12, 16, 6),
+                    child: Text(
+                      'В библиотеке',
+                      style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                  ...List.generate(localMatches.length, (i) {
+                    final s = localMatches[i];
+                    return ListTile(
+                      leading: SizedBox(
+                        width: 52,
+                        height: 52,
+                        child: Cover(
+                          color: s.color,
+                          artworkUrl: s.artworkUrl,
+                          radius: 8,
+                          iconSize: 22,
+                        ),
+                      ),
+                      title: Text(s.title, maxLines: 1, overflow: TextOverflow.ellipsis),
+                      subtitle: Text(s.artist, maxLines: 1, overflow: TextOverflow.ellipsis),
+                      onTap: () {
+                        widget.onSearchSubmitted(_q);
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => PlayerPage(songs: localMatches, index: i),
+                          ),
+                        );
+                      },
+                    );
+                  }),
+                ],
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 14, 16, 6),
+                  child: Row(
+                    children: [
+                      const Text(
+                        'Каталог',
+                        style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+                      ),
+                      if (_loadingRemote) ...[
+                        const SizedBox(width: 10),
+                        const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+                if (!_loadingRemote && _remoteResults.isEmpty && localMatches.isEmpty)
+                  const Padding(
+                    padding: EdgeInsets.all(24),
+                    child: Center(child: Text('Ничего не найдено')),
+                  ),
+                ...List.generate(_remoteResults.length, (i) {
+                  final s = _remoteResults[i];
+                  return ListTile(
+                    leading: SizedBox(
+                      width: 52,
+                      height: 52,
+                      child: Cover(
+                        color: s.color,
+                        artworkUrl: s.artworkUrl,
+                        radius: 8,
+                        iconSize: 22,
+                      ),
+                    ),
+                    title: Text(s.title, maxLines: 1, overflow: TextOverflow.ellipsis),
+                    subtitle: Text(s.artist, maxLines: 1, overflow: TextOverflow.ellipsis),
+                    trailing: IconButton(
+                      tooltip: 'Добавить в библиотеку',
+                      icon: const Icon(Icons.add_circle_outline),
+                      onPressed: () => widget.onAddSong(s),
+                    ),
+                    onTap: () {
+                      widget.onSearchSubmitted(_q);
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => PlayerPage(songs: _remoteResults, index: i),
+                        ),
+                      );
+                    },
+                  );
+                }),
+              ],
+            ),
     );
   }
 }
-
-// ---------- плеер ----------
 class PlayerPage extends StatefulWidget {
   final List<Song> songs;
   final int index;
@@ -469,20 +1022,22 @@ class PlayerPage extends StatefulWidget {
 }
 
 class _PlayerPageState extends State<PlayerPage> with SingleTickerProviderStateMixin {
-  static const int _lengthSec = 210;
   late final PageController _pages;
   late final AnimationController _progress;
   late int _current;
   bool _playing = true;
-  final Random _rnd = Random(7);
-  late final List<double> _bars = List.generate(48, (_) => 0.2 + _rnd.nextDouble() * 0.8);
+
+  int get _currentDurationSec => max(1, widget.songs[_current].durationSec);
 
   @override
   void initState() {
     super.initState();
-    _current = widget.index;
-    _pages = PageController(viewportFraction: 0.78, initialPage: _current);
-    _progress = AnimationController(vsync: this, duration: const Duration(seconds: _lengthSec));
+    _current = widget.index.clamp(0, widget.songs.length - 1);
+    _pages = PageController(viewportFraction: 1.0, initialPage: _current);
+    _progress = AnimationController(
+      vsync: this,
+      duration: Duration(seconds: _currentDurationSec),
+    );
     _progress.forward();
     _progress.addStatusListener((s) {
       if (s == AnimationStatus.completed && _current < widget.songs.length - 1) {
@@ -498,33 +1053,47 @@ class _PlayerPageState extends State<PlayerPage> with SingleTickerProviderStateM
     super.dispose();
   }
 
+  void _syncDurationForCurrent({bool resetProgress = true}) {
+    _progress.duration = Duration(seconds: _currentDurationSec);
+    if (resetProgress) {
+      _progress.value = 0;
+    }
+    if (_playing) {
+      _progress.forward(from: _progress.value);
+    }
+  }
+
   void _onPage(int i) {
+    if (i == _current) return;
     setState(() => _current = i);
-    _progress.value = 0;
-    if (_playing) _progress.forward();
+    _syncDurationForCurrent(resetProgress: true);
   }
 
   void _togglePlay() {
     setState(() => _playing = !_playing);
     if (_playing) {
-      _progress.forward();
+      _progress.forward(from: _progress.value);
     } else {
       _progress.stop();
     }
   }
 
   void _resume() {
-    if (_playing) _progress.forward();
+    if (_playing) {
+      _progress.forward(from: _progress.value);
+    }
   }
 
   String _fmt(double seconds) {
-    final s = seconds.floor();
+    final s = max(0, seconds.floor());
     return '${s ~/ 60}:${(s % 60).toString().padLeft(2, '0')}';
   }
 
   @override
   Widget build(BuildContext context) {
     final song = widget.songs[_current];
+    final bars = song.effectiveWave();
+    final totalSec = _currentDurationSec;
     final theme = Theme.of(context);
     final dark = theme.brightness == Brightness.dark;
     final bg = theme.scaffoldBackgroundColor;
@@ -556,33 +1125,51 @@ class _PlayerPageState extends State<PlayerPage> with SingleTickerProviderStateM
                   controller: _pages,
                   itemCount: widget.songs.length,
                   onPageChanged: _onPage,
-                  itemBuilder: (context, i) => AnimatedPadding(
-                    duration: const Duration(milliseconds: 250),
-                    padding: EdgeInsets.symmetric(
-                      horizontal: 6,
-                      vertical: i == _current ? 8 : 34,
-                    ),
-                    child: Center(
-                      child: AspectRatio(
-                        aspectRatio: 1,
-                        child: Cover(color: widget.songs[i].color, radius: 20, iconSize: 90),
+                  itemBuilder: (context, i) {
+                    final item = widget.songs[i];
+                    final isCurrent = i == _current;
+                    return AnimatedOpacity(
+                      duration: const Duration(milliseconds: 200),
+                      opacity: isCurrent ? 1.0 : 0.0,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 12),
+                        child: Center(
+                          child: AspectRatio(
+                            aspectRatio: 1,
+                            child: Cover(
+                              color: item.color,
+                              artworkUrl: item.artworkUrl,
+                              radius: 22,
+                              iconSize: 92,
+                            ),
+                          ),
+                        ),
                       ),
-                    ),
-                  ),
+                    );
+                  },
                 ),
               ),
               const SizedBox(height: 16),
-              Text(
-                song.title,
-                textAlign: TextAlign.center,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 24),
+                child: Text(
+                  song.title,
+                  textAlign: TextAlign.center,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
+                ),
               ),
               const SizedBox(height: 4),
-              Text(
-                song.artist,
-                style: TextStyle(fontSize: 16, color: onSurface.withOpacity(0.65)),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 24),
+                child: Text(
+                  song.artist,
+                  textAlign: TextAlign.center,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 16, color: onSurface.withOpacity(0.65)),
+                ),
               ),
               const SizedBox(height: 24),
               Padding(
@@ -604,7 +1191,7 @@ class _PlayerPageState extends State<PlayerPage> with SingleTickerProviderStateM
                         builder: (context, _) => CustomPaint(
                           size: Size(c.maxWidth, 56),
                           painter: WavePainter(
-                            _bars,
+                            bars,
                             _progress.value,
                             onSurface,
                             onSurface.withOpacity(0.25),
@@ -615,12 +1202,12 @@ class _PlayerPageState extends State<PlayerPage> with SingleTickerProviderStateM
                   },
                 ),
               ),
-                            Padding(
+              Padding(
                 padding: const EdgeInsets.fromLTRB(24, 4, 24, 0),
                 child: AnimatedBuilder(
                   animation: _progress,
                   builder: (context, _) {
-                    final currentSec = _progress.value * _lengthSec;
+                    final currentSec = _progress.value * totalSec;
                     return Column(
                       children: [
                         Row(
@@ -631,7 +1218,7 @@ class _PlayerPageState extends State<PlayerPage> with SingleTickerProviderStateM
                               style: TextStyle(fontSize: 12, color: onSurface.withOpacity(0.65)),
                             ),
                             Text(
-                              _fmt(_lengthSec.toDouble()),
+                              _fmt(totalSec.toDouble()),
                               style: TextStyle(fontSize: 12, color: onSurface.withOpacity(0.65)),
                             ),
                           ],
@@ -684,6 +1271,7 @@ class _PlayerPageState extends State<PlayerPage> with SingleTickerProviderStateM
     );
   }
 }
+
 class WavePainter extends CustomPainter {
   final List<double> bars;
   final double progress;
