@@ -615,3 +615,31 @@ class _PlayerPageState extends State<PlayerPage> with SingleTickerProviderStateM
                 padding: const EdgeInsets.fromLTRB(24, 4, 24, 0),
                 child: AnimatedBuilder(
                   animation: _pro
+class WavePainter extends CustomPainter {
+  final List<double> bars;
+  final double progress;
+  final Color active;
+  final Color inactive;
+  WavePainter(this.bars, this.progress, this.active, this.inactive);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final n = bars.length;
+    final slot = size.width / n;
+    final barW = slot * 0.55;
+    final pa = Paint()..color = active;
+    final pi = Paint()..color = inactive;
+    for (var i = 0; i < n; i++) {
+      final h = size.height * bars[i];
+      final x = i * slot + (slot - barW) / 2;
+      final rect = RRect.fromRectAndRadius(
+        Rect.fromLTWH(x, (size.height - h) / 2, barW, h),
+        Radius.circular(barW / 2),
+      );
+      canvas.drawRRect(rect, (i / n) < progress ? pa : pi);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant WavePainter old) => true;
+}
